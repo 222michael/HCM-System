@@ -1,0 +1,204 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions for authentication
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isOwnerOrAdmin(userId) {
+      return isOwner(userId) || isAdmin();
+    }
+    
+    function isDatabaseEmpty() {
+      return false;
+    }
+    
+    // Helper functions for data validation
+    function isValidEmail(email) {
+      return email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
+    }
+    
+    function isValidRole(role) {
+      return role in ['employee', 'admin'];
+    }
+    
+    function isValidDate(dateString) {
+      return dateString.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+    
+    function hasRequiredUserFields(data) {
+      return data.keys().hasAll(['userId', 'email', 'firstName', 'lastName', 'role', 'employeeId', 'status', 'createdAt', 'updatedAt']) &&
+             data.userId is string &&
+             data.email is string &&
+             data.firstName is string &&
+             data.lastName is string &&
+             data.role is string &&
+             data.employeeId is string &&
+             data.status is string &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+    
+    function hasValidUserData(data) {
+      return hasRequiredUserFields(data) &&
+             isValidEmail(data.email) &&
+             isValidRole(data.role) &&
+             data.firstName.size() >= 1 &&
+             data.firstName.size() <= 50 &&
+             data.lastName.size() >= 1 &&
+             data.lastName.size() <= 50 &&
+             data.status in ['active', 'inactive'] &&
+             data.shift.keys().hasAll(['start', 'end']) &&
+             data.shift.start is string &&
+             data.shift.end is string;
+    }
+    
+    function hasRequiredAttendanceFields(data) {
+      return data.keys().hasAll(['userId', 'punchIn', 'date', 'createdAt', 'updatedAt']) &&
+             data.userId is string &&
+             data.punchIn is timestamp &&
+             data.date is string &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+    
+    function hasValidAttendanceData(data) {
+      return hasRequiredAttendanceFields(data) &&
+             isValidDate(data.date) &&
+             (data.punchOut == null || data.punchOut is timestamp) &&
+             (data.totalHours == null || (data.totalHours is number && data.totalHours >= 0 && data.totalHours <= 24)) &&
+             (data.regularHours == null || (data.regularHours is number && data.regularHours >= 0 && data.regularHours <= 24)) &&
+             (data.overtime == null || (data.overtime is number && data.overtime >= 0 && data.overtime <= 24)) &&
+             (data.nightDifferential == null || (data.nightDifferential is number && data.nightDifferential >= 0 && data.nightDifferential <= 24)) &&
+             (data.lateMinutes == null || (data.lateMinutes is number && data.lateMinutes >= 0 && data.lateMinutes <= 1440)) &&
+             (data.undertimeMinutes == null || (data.undertimeMinutes is number && data.undertimeMinutes >= 0 && data.undertimeMinutes <= 1440));
+    }
+    
+    function hasRequiredSummaryFields(data) {
+      return data.keys().hasAll(['userId', 'date', 'totalHours', 'regularHours', 'overtime', 'nightDifferential', 'lateMinutes', 'undertimeMinutes', 'updatedAt']) &&
+             data.userId is string &&
+             data.date is string &&
+             data.totalHours is number &&
+             data.regularHours is number &&
+             data.overtime is number &&
+             data.nightDifferential is number &&
+             data.lateMinutes is number &&
+             data.undertimeMinutes is number &&
+             data.updatedAt is timestamp;
+    }
+    
+    function hasValidSummaryData(data) {
+      return hasRequiredSummaryFields(data) &&
+             isValidDate(data.date) &&
+             data.totalHours >= 0 && data.totalHours <= 24 &&
+             data.regularHours >= 0 && data.regularHours <= 24 &&
+             data.overtime >= 0 && data.overtime <= 24 &&
+             data.nightDifferential >= 0 && data.nightDifferential <= 24 &&
+             data.lateMinutes >= 0 && data.lateMinutes <= 1440 &&
+             data.undertimeMinutes >= 0 && data.undertimeMinutes <= 1440 &&
+             (data.firstPunchIn == null || data.firstPunchIn is timestamp) &&
+             (data.lastPunchOut == null || data.lastPunchOut is timestamp);
+    }
+    
+    // Users collection
+    match /users/{userId} {
+      allow read: if isOwnerOrAdmin(userId) || isDatabaseEmpty();
+      allow create: if isDatabaseEmpty() ||
+                       (isOwner(userId) && hasValidUserData(request.resource.data)) ||
+                       (isAdmin() && hasValidUserData(request.resource.data));
+      allow update: if (isOwner(userId) && 
+                       hasValidUserData(request.resource.data) &&
+                       resource.data.role == request.resource.data.role) || 
+                      (isAdmin() && hasValidUserData(request.resource.data));
+      allow delete: if isAdmin();
+    }
+    
+    // Attendance collection
+    match /attendance/{attendanceId} {
+      allow read: if isDatabaseEmpty() || 
+                     (isAuthenticated() && (isOwner(resource.data.userId) || isAdmin()));
+      allow create: if isDatabaseEmpty() ||
+                       (isAuthenticated() && 
+                        hasValidAttendanceData(request.resource.data) &&
+                        (isOwner(request.resource.data.userId) || isAdmin()));
+      allow update: if isAuthenticated() && 
+                       hasValidAttendanceData(request.resource.data) &&
+                       ((isOwner(resource.data.userId) && request.resource.data.punchOut == null) || 
+                        isAdmin());
+      allow delete: if isAdmin();
+    }
+    
+    // Punches collection
+    match /punches/{punchId} {
+      allow read: if isDatabaseEmpty() || (isAuthenticated() && (isOwner(resource.data.userId) || isAdmin()));
+      allow create: if isDatabaseEmpty() || (isAuthenticated() && (isOwner(resource.data.userId) || isAdmin()));
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+    
+    // Daily summaries collection
+    match /dailySummaries/{summaryId} {
+      allow read: if isAuthenticated() && (isOwner(resource.data.userId) || isAdmin());
+      allow create: if isAdmin() && hasValidSummaryData(request.resource.data);
+      allow update: if isAdmin() && hasValidSummaryData(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    // User preferences collection
+    match /userPreferences/{userId} {
+      allow read: if isOwnerOrAdmin(userId);
+      allow create: if isAuthenticated() && 
+                       (isOwner(userId) || isAdmin()) &&
+                       resource.data.keys().hasAll(['updatedAt']) &&
+                       resource.data.updatedAt is timestamp;
+      allow update: if isAuthenticated() && 
+                       (isOwner(userId) || isAdmin()) &&
+                       resource.data.keys().hasAll(['updatedAt']) &&
+                       resource.data.updatedAt is timestamp;
+      allow delete: if isOwnerOrAdmin(userId);
+    }
+    
+    // User activity collection
+    match /userActivity/{activityId} {
+      allow read: if isAuthenticated() && (isOwner(resource.data.userId) || isAdmin());
+      allow create: if isAuthenticated() && 
+                       resource.data.keys().hasAll(['userId', 'action', 'timestamp']) &&
+                       resource.data.userId is string &&
+                       resource.data.action is string &&
+                       resource.data.timestamp is timestamp &&
+                       resource.data.action.size() >= 1 &&
+                       resource.data.action.size() <= 100 &&
+                       (isOwner(resource.data.userId) || isAdmin());
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+    
+    // Admin reports collection
+    match /adminReports/{reportId} {
+      allow read, write: if isAdmin();
+    }
+    
+    // System configuration collection
+    match /systemConfig/{configId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+    
+    // Default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

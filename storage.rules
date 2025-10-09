@@ -1,0 +1,125 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Helper functions for authentication and authorization
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+    
+    function isAdmin() {
+      return request.auth != null && request.auth.token.role == 'admin';
+    }
+    
+    function isOwnerOrAdmin(userId) {
+      return isOwner(userId) || isAdmin();
+    }
+    
+    // Helper functions for file validation
+    function isValidImageType() {
+      return resource.contentType.matches('image/.*');
+    }
+    
+    function isValidDocumentType() {
+      return resource.contentType in ['application/pdf', 'text/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
+    }
+    
+    function isValidImageSize() {
+      return resource.size <= 5 * 1024 * 1024; // 5MB limit for images
+    }
+    
+    function isValidDocumentSize() {
+      return resource.size <= 10 * 1024 * 1024; // 10MB limit for documents
+    }
+    
+    // User profile images
+    match /users/{userId}/profile/{fileName} {
+      // Users can read their own profile images, admins can read all
+      allow read: if isOwnerOrAdmin(userId);
+      
+      // Users can upload their own profile images, admins can upload for anyone
+      allow write: if isOwnerOrAdmin(userId) && 
+                      isValidImageType() && 
+                      isValidImageSize();
+      
+      // Users can delete their own profile images, admins can delete any
+      allow delete: if isOwnerOrAdmin(userId);
+    }
+    
+    // Export files (reports, user data exports)
+    match /exports/{userId}/{fileName} {
+      // Users can read their own exports, admins can read all
+      allow read: if isOwnerOrAdmin(userId);
+      
+      // Only admins can create export files
+      allow write: if isAdmin() && 
+                      isValidDocumentType() && 
+                      isValidDocumentSize();
+      
+      // Users can delete their own exports, admins can delete any
+      allow delete: if isOwnerOrAdmin(userId);
+    }
+    
+    // System reports (admin-generated reports)
+    match /reports/{fileName} {
+      // Only admins can access system reports
+      allow read: if isAdmin();
+      
+      // Only admins can create system reports
+      allow write: if isAdmin() && 
+                      isValidDocumentType() && 
+                      isValidDocumentSize();
+      
+      // Only admins can delete system reports
+      allow delete: if isAdmin();
+    }
+    
+    // Temporary files (for processing)
+    match /temp/{userId}/{fileName} {
+      // Users can access their own temp files, admins can access all
+      allow read: if isOwnerOrAdmin(userId);
+      
+      // Users can create their own temp files, admins can create for anyone
+      allow write: if isOwnerOrAdmin(userId) && 
+                      (isValidImageType() || isValidDocumentType()) &&
+                      resource.size <= 15 * 1024 * 1024; // 15MB limit for temp files
+      
+      // Temp files can be deleted by owner or admin
+      allow delete: if isOwnerOrAdmin(userId);
+    }
+    
+    // System assets (logos, templates, etc.)
+    match /system/{fileName} {
+      // Everyone can read system assets
+      allow read: if isAuthenticated();
+      
+      // Only admins can modify system assets
+      allow write: if isAdmin();
+      
+      // Only admins can delete system assets
+      allow delete: if isAdmin();
+    }
+    
+    // Backup files
+    match /backups/{fileName} {
+      // Only admins can access backups
+      allow read: if isAdmin();
+      
+      // Only admins can create backups
+      allow write: if isAdmin();
+      
+      // Only admins can delete backups
+      allow delete: if isAdmin();
+    }
+    
+    // Deny all other access
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
