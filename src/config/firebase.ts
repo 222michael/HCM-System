@@ -3,12 +3,12 @@ import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
 const firebaseConfig = {
-  apiKey: "AIzaSyDxI9apUAlmtQvi42XJO0BQCbo38K_WFVA",
-  authDomain: "hcm-project-c3e25.firebaseapp.com",
-  projectId: "hcm-project-c3e25",
-  storageBucket: "hcm-project-c3e25.firebasestorage.app",
-  messagingSenderId: "1030083009391",
-  appId: "1:1030083009391:web:6c9c603133eaadb16f669a"
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID
 };
 
 // Initialize Firebase
